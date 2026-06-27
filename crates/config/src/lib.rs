@@ -12,6 +12,6 @@ pub use runtime_svc::{
     validate_services, PAUSE_IMAGE, RUNTIME_SERVICE_ID,
 };
 pub use types::{
-    InstallSection, InterfaceConfig, MachineConfig, MachineSection, NetworkSection, PodConfig,
-    RestartPolicy, RouteConfig, RuntimeSection, ServiceConfig, Sysctl, TimeSection,
+    EnvVar, InstallSection, InterfaceConfig, MachineConfig, MachineSection, NetworkSection,
+    PodConfig, RestartPolicy, RouteConfig, RuntimeSection, ServiceConfig, Sysctl, TimeSection,
 };

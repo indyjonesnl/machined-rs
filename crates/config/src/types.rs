@@ -47,6 +47,14 @@ pub struct Sysctl {
     pub value: String,
 }
 
+/// A single environment variable set on a supervised service process.
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct EnvVar {
+    pub key: String,
+    pub value: String,
+}
+
 #[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct ServiceConfig {
@@ -63,6 +71,9 @@ pub struct ServiceConfig {
     /// Seconds to wait after SIGTERM before SIGKILL on stop. Default 10.
     #[serde(default)]
     pub stop_grace_secs: Option<u64>,
+    /// Environment variables set on the service process.
+    #[serde(default)]
+    pub env: Vec<EnvVar>,
 }
 
 /// A pod machined runs via CRI. CRI/CNI-shaped — no runtime-vendor fields.
@@ -188,6 +199,21 @@ impl Default for RuntimeSection {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn service_config_parses_env() {
+        let y = r#"
+id: kubelet
+command: [/boot/bin/rusternetes]
+env:
+  - key: CONTAINER_RUNTIME_ENDPOINT
+    value: unix:///run/containerd-rs.sock
+"#;
+        let s: ServiceConfig = serde_yaml::from_str(y).unwrap();
+        assert_eq!(s.env.len(), 1);
+        assert_eq!(s.env[0].key, "CONTAINER_RUNTIME_ENDPOINT");
+        assert_eq!(s.env[0].value, "unix:///run/containerd-rs.sock");
+    }
 
     #[test]
     fn parses_pods_section() {

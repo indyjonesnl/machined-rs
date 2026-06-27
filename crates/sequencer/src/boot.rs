@@ -127,6 +127,7 @@ mod tests {
                     depends_on: vec![],
                     restart: RestartPolicy::Never,
                     stop_grace_secs: None,
+                    env: Vec::new(),
                 }],
                 network: Default::default(),
                 install: None,

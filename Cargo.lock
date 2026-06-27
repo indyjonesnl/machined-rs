@@ -1286,6 +1286,7 @@ dependencies = [
  "machined-resources",
  "machined-runtime-core",
  "nix 0.29.0",
+ "tempfile",
  "thiserror 1.0.69",
  "tokio",
  "tracing",

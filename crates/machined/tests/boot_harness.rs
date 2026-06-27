@@ -36,6 +36,7 @@ async fn boots_supervises_and_shuts_down() {
                 depends_on: vec![],
                 restart: RestartPolicy::Never,
                 stop_grace_secs: None,
+                env: Vec::new(),
             }],
             network: Default::default(),
             install: None,

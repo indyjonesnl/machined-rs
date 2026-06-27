@@ -5,11 +5,14 @@ use std::sync::{Arc, Mutex};
 use tokio::process::{Child, Command};
 use tracing::warn;
 
+use machined_config::EnvVar;
+
 use crate::runner::{RunOutcome, Runner, RunnerError};
 
 pub struct ProcessRunner {
     id: String,
     command: Vec<String>,
+    env: Vec<EnvVar>,
     child: Option<Child>,
     /// Shared view of the live child PID (None when not running). The manager
     /// reads it to deliver SIGTERM during graceful stop.
@@ -22,9 +25,16 @@ impl ProcessRunner {
         Self {
             id: id.into(),
             command,
+            env: Vec::new(),
             child: None,
             pid_slot: Arc::new(Mutex::new(None)),
         }
+    }
+
+    /// Set environment variables to apply when spawning the process.
+    pub fn with_env(mut self, env: Vec<EnvVar>) -> Self {
+        self.env = env;
+        self
     }
 
     /// Handle the manager uses to signal the live child.
@@ -57,6 +67,9 @@ impl Runner for ProcessRunner {
                 // process onto PID 1; the manager delivers SIGTERM + grace
                 // before that kill.
                 .kill_on_drop(true);
+            for e in &self.env {
+                cmd.env(&e.key, &e.value);
+            }
             cmd.spawn()
         }
         .map_err(|source| RunnerError::Spawn {
@@ -64,17 +77,21 @@ impl Runner for ProcessRunner {
             source,
         })?;
         #[cfg(not(unix))]
-        let child = Command::new(program)
-            .args(args)
-            // Kill the child if its task is aborted/dropped, so shutdown
-            // (which aborts the supervising task) does not orphan the process
-            // onto PID 1; the manager delivers SIGTERM + grace before that kill.
-            .kill_on_drop(true)
-            .spawn()
-            .map_err(|source| RunnerError::Spawn {
+        let child = {
+            let mut cmd = Command::new(program);
+            cmd.args(args)
+                // Kill the child if its task is aborted/dropped, so shutdown
+                // (which aborts the supervising task) does not orphan the process
+                // onto PID 1; the manager delivers SIGTERM + grace before that kill.
+                .kill_on_drop(true);
+            for e in &self.env {
+                cmd.env(&e.key, &e.value);
+            }
+            cmd.spawn().map_err(|source| RunnerError::Spawn {
                 id: self.id.clone(),
                 source,
-            })?;
+            })?
+        };
         self.child = Some(child);
         *self.pid_slot.lock().unwrap() = self.child.as_ref().unwrap().id();
 
@@ -110,6 +127,33 @@ impl Runner for ProcessRunner {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use machined_config::EnvVar;
+
+    #[tokio::test]
+    async fn spawn_applies_env() {
+        let out = tempfile::NamedTempFile::new().unwrap();
+        let outp = out.path().to_str().unwrap().to_string();
+        let mut r = ProcessRunner::new(
+            "envsvc",
+            vec![
+                "/bin/sh".into(),
+                "-c".into(),
+                "printf %s \"$FOO\" > \"$OUT\"".into(),
+            ],
+        )
+        .with_env(vec![
+            EnvVar {
+                key: "FOO".into(),
+                value: "bar".into(),
+            },
+            EnvVar {
+                key: "OUT".into(),
+                value: outp.clone(),
+            },
+        ]);
+        assert_eq!(r.run().await.unwrap(), RunOutcome::Success);
+        assert_eq!(std::fs::read_to_string(&outp).unwrap(), "bar");
+    }
 
     #[tokio::test]
     async fn run_success_exits_zero() {

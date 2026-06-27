@@ -162,6 +162,7 @@ async fn payload_waits_for_cri_then_starts() {
             depends_on: vec![],
             restart: RestartPolicy::Never,
             stop_grace_secs: None,
+            env: Vec::new(),
         },
         ServiceConfig {
             id: "payload".into(),
@@ -169,6 +170,7 @@ async fn payload_waits_for_cri_then_starts() {
             depends_on: vec!["containerd".into()],
             restart: RestartPolicy::Never,
             stop_grace_secs: None,
+            env: Vec::new(),
         },
     ];
 
@@ -221,6 +223,7 @@ async fn stop_all_while_waiting_is_clean() {
         depends_on: vec!["never-ready".into()],
         restart: RestartPolicy::Never,
         stop_grace_secs: None,
+        env: Vec::new(),
     }];
     // The dep must be DETERMINISTICALLY never-ready. A fast-failing command
     // (e.g. `false`) briefly publishes Running+healthy before exiting, and the
@@ -237,6 +240,7 @@ async fn stop_all_while_waiting_is_clean() {
                 depends_on: vec![],
                 restart: RestartPolicy::Never,
                 stop_grace_secs: None,
+                env: Vec::new(),
             },
         );
         s

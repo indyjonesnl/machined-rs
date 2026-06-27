@@ -112,7 +112,8 @@ impl ServiceManager {
             let check = check.clone();
             let stop = Arc::new(AtomicBool::new(false));
             let stop_task = stop.clone();
-            let runner = ProcessRunner::new(cfg.id.clone(), cfg.command.clone());
+            let runner =
+                ProcessRunner::new(cfg.id.clone(), cfg.command.clone()).with_env(cfg.env.clone());
             let pid = runner.pid_slot();
             let policy = policy_of(cfg.restart);
             info!(service = %cfg.id, "starting service");
@@ -199,6 +200,7 @@ mod tests {
             depends_on: deps.iter().map(|s| s.to_string()).collect(),
             restart: RestartPolicy::Never,
             stop_grace_secs: None,
+            env: Vec::new(),
         }
     }
 
@@ -235,6 +237,7 @@ mod tests {
                 depends_on: vec![],
                 restart: RestartPolicy::Never,
                 stop_grace_secs: None,
+                env: Vec::new(),
             }],
             Arc::new(crate::readiness::DefaultReadiness),
         )
@@ -268,6 +271,7 @@ mod tests {
             depends_on: vec![],
             restart: RestartPolicy::Never,
             stop_grace_secs: Some(grace),
+            env: Vec::new(),
         }
     }
 
