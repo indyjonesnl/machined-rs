@@ -15,6 +15,9 @@ pub struct BuildOpts<'a> {
     pub emit_boot: Option<&'a Path>,
     pub manifest: &'a Path,
     pub cache: &'a Path,
+    /// Optional overlay dir copied verbatim into the boot staging tree after
+    /// artifact staging and before vmlinuz/config writes.
+    pub overlay: Option<&'a Path>,
 }
 
 /// The four server PKI files copied onto the boot partition.
@@ -155,6 +158,12 @@ pub fn build(fetcher: &dyn Fetch, o: &BuildOpts) -> anyhow::Result<()> {
         bootloader_kind,
     )?;
 
+    // 5a. Apply any caller-supplied overlay tree (e.g. Rust k8s stack binaries +
+    // configs for mikronetes M2a) into staging before writing FAT-specific files.
+    if let Some(ov) = o.overlay {
+        copy_overlay(ov, &staging).with_context(|| format!("applying overlay {}", ov.display()))?;
+    }
+
     // 5. Stage the FAT tree and write the image. (staging/ and staging/bin were
     // created before the fetch loop so boot artifacts could land in /boot/bin.)
     let vmlinuz = staging.join("vmlinuz");
@@ -216,6 +225,29 @@ pub fn build(fetcher: &dyn Fetch, o: &BuildOpts) -> anyhow::Result<()> {
         }
     }
     println!("image written to {}", o.out.display());
+    Ok(())
+}
+
+/// Recursively copy `overlay`'s tree into `staging`, creating dirs as needed.
+/// Merges (does not wipe) existing staging content; overlay files win on clash.
+pub fn copy_overlay(overlay: &Path, staging: &Path) -> anyhow::Result<()> {
+    for entry in std::fs::read_dir(overlay)
+        .with_context(|| format!("reading overlay dir {}", overlay.display()))?
+    {
+        let entry = entry?;
+        let src = entry.path();
+        let dst = staging.join(entry.file_name());
+        if entry.file_type()?.is_dir() {
+            std::fs::create_dir_all(&dst).with_context(|| format!("creating {}", dst.display()))?;
+            copy_overlay(&src, &dst)?;
+        } else {
+            if let Some(p) = dst.parent() {
+                std::fs::create_dir_all(p)?;
+            }
+            std::fs::copy(&src, &dst)
+                .with_context(|| format!("overlay copy {} -> {}", src.display(), dst.display()))?;
+        }
+    }
     Ok(())
 }
 
@@ -295,6 +327,30 @@ fn prune_modules(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn copy_overlay_merges_tree_into_staging() {
+        let tmp = tempfile::tempdir().unwrap();
+        let staging = tmp.path().join("staging");
+        std::fs::create_dir_all(staging.join("bin")).unwrap();
+        std::fs::write(staging.join("bin").join("existing"), b"x").unwrap();
+        let overlay = tmp.path().join("ov");
+        std::fs::create_dir_all(overlay.join("bin")).unwrap();
+        std::fs::write(overlay.join("bin").join("rusternetes"), b"elf").unwrap();
+        std::fs::write(overlay.join("config.yaml"), b"machine: {}").unwrap();
+
+        copy_overlay(&overlay, &staging).unwrap();
+
+        assert_eq!(
+            std::fs::read(staging.join("bin/rusternetes")).unwrap(),
+            b"elf"
+        );
+        assert_eq!(
+            std::fs::read(staging.join("config.yaml")).unwrap(),
+            b"machine: {}"
+        );
+        assert!(staging.join("bin/existing").exists()); // merge, not replace
+    }
     use flate2::read::GzDecoder;
     use flate2::write::GzEncoder;
     use flate2::Compression;
@@ -564,6 +620,7 @@ kind = "cni-plugins"
             size: 600 * 1024 * 1024,
             pki_dir: pki.then_some(f.pki_dir.as_path()),
             emit_boot: emit.then_some(f.emit_boot.as_path()),
+            overlay: None,
             manifest: &f.manifest,
             cache: &f.cache,
         }

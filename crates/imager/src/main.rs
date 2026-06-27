@@ -25,6 +25,9 @@ struct Cli {
 }
 
 #[derive(Subcommand)]
+// The Build variant is large by design (many CLI fields); boxing individual
+// PathBufs would add allocations for a one-shot parse — not worth it.
+#[allow(clippy::large_enum_variant)]
 enum Command {
     /// Build a bootable disk image.
     Build {
@@ -55,6 +58,11 @@ enum Command {
         /// Also copy kernel + initramfs to this dir (for QEMU -kernel boot).
         #[arg(long)]
         emit_boot: Option<PathBuf>,
+        /// Optional overlay dir copied verbatim into the boot staging tree.
+        /// Useful for baking extra binaries/config (e.g. a Kubernetes payload)
+        /// onto the FAT /boot partition without editing the artifact manifest.
+        #[arg(long)]
+        overlay: Option<PathBuf>,
         /// Artifact manifest path.
         #[arg(long, default_value = "crates/imager/artifacts.toml")]
         manifest: PathBuf,
@@ -84,6 +92,7 @@ fn main() -> anyhow::Result<()> {
             size,
             pki_dir,
             emit_boot,
+            overlay,
             manifest,
             cache,
         } => build::build(
@@ -97,6 +106,7 @@ fn main() -> anyhow::Result<()> {
                 size,
                 pki_dir: pki_dir.as_deref(),
                 emit_boot: emit_boot.as_deref(),
+                overlay: overlay.as_deref(),
                 manifest: &manifest,
                 cache: &cache,
             },
