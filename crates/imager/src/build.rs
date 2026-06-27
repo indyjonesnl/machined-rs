@@ -16,7 +16,9 @@ pub struct BuildOpts<'a> {
     pub manifest: &'a Path,
     pub cache: &'a Path,
     /// Optional overlay dir copied verbatim into the boot staging tree after
-    /// artifact staging and before vmlinuz/config writes.
+    /// artifact staging and before vmlinuz/config writes. Note that `vmlinuz`
+    /// and `config.yaml` are written after the overlay, so those names in the
+    /// overlay dir would be overwritten by the imager.
     pub overlay: Option<&'a Path>,
 }
 
@@ -230,6 +232,10 @@ pub fn build(fetcher: &dyn Fetch, o: &BuildOpts) -> anyhow::Result<()> {
 
 /// Recursively copy `overlay`'s tree into `staging`, creating dirs as needed.
 /// Merges (does not wipe) existing staging content; overlay files win on clash.
+///
+/// Note: the imager always writes `vmlinuz` and `config.yaml` *after* applying
+/// the overlay, so those two names in an overlay dir would be overwritten — the
+/// overlay-wins guarantee holds for every other path.
 pub fn copy_overlay(overlay: &Path, staging: &Path) -> anyhow::Result<()> {
     for entry in std::fs::read_dir(overlay)
         .with_context(|| format!("reading overlay dir {}", overlay.display()))?
@@ -244,6 +250,7 @@ pub fn copy_overlay(overlay: &Path, staging: &Path) -> anyhow::Result<()> {
             if let Some(p) = dst.parent() {
                 std::fs::create_dir_all(p)?;
             }
+            // symlinks are followed: the target's content is copied as a regular file (fine on FAT /boot)
             std::fs::copy(&src, &dst)
                 .with_context(|| format!("overlay copy {} -> {}", src.display(), dst.display()))?;
         }
@@ -327,6 +334,13 @@ fn prune_modules(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use flate2::read::GzDecoder;
+    use flate2::write::GzEncoder;
+    use flate2::Compression;
+    use sha2::{Digest, Sha256};
+    use std::collections::BTreeMap;
+    use std::io::{Read, Write};
+    use std::path::PathBuf;
 
     #[test]
     fn copy_overlay_merges_tree_into_staging() {
@@ -351,13 +365,6 @@ mod tests {
         );
         assert!(staging.join("bin/existing").exists()); // merge, not replace
     }
-    use flate2::read::GzDecoder;
-    use flate2::write::GzEncoder;
-    use flate2::Compression;
-    use sha2::{Digest, Sha256};
-    use std::collections::BTreeMap;
-    use std::io::{Read, Write};
-    use std::path::PathBuf;
 
     /// A map-backed fetcher: url → bytes, no network.
     struct MapFetcher(BTreeMap<String, Vec<u8>>);
