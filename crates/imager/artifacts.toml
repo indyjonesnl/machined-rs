@@ -50,7 +50,7 @@ x86_64 = [
 # Source: Alpine v3.21 main/aarch64; arm64 GitHub-release static binaries. Same
 # closure as x86_64 (musl interpreter is /lib/ld-musl-aarch64.so.1 here).
 aarch64 = [
-  { name = "linux-virt", url = "https://dl-cdn.alpinelinux.org/alpine/v3.21/main/aarch64/linux-virt-6.12.93-r0.apk", sha256 = "6816957eb3e706732e7c81534fdb27bcb17684c6f47a6a2a47bfa8d756080e57", kind = "apk" },
+  { name = "linux-virt", url = "https://dl-cdn.alpinelinux.org/alpine/v3.21/main/aarch64/linux-virt-6.12.95-r0.apk", sha256 = "86e7609c39def4175da43a14e0999829d6090f15d1cb63b7c58aad56749544b1", kind = "apk" },
   # systemd-boot bootloader for the M9b-1 disk A/B boot path (staged to the FAT's
   # EFI/BOOT/BOOTAA64.EFI removable-media default that UEFI auto-loads).
   { name = "systemd-boot", url = "https://github.com/indyjonesnl/machined-rs/releases/download/sdboot-252.39/systemd-bootaa64.efi", sha256 = "e11ba35ebe4f4b78d4569a63fe30b4a9d033ab92b83cda375e645ac76330b49f", kind = "sd-boot-efi" },
