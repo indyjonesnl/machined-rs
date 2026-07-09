@@ -85,6 +85,13 @@ pub const VIRT_MODULES: &[&str] = &[
     "veth",
     "bridge",
     "br_netfilter",
+    // crc32c crypto provider: libcrc32c (a hard dep of nf_tables/nf_conntrack)
+    // declares `softdep: pre: crc32c` and crypto_alloc_shash("crc32c") at init.
+    // softdeps live in modules.softdep, which resolve_closure does NOT read
+    // (only modules.dep), so this provider must be an explicit root — else
+    // libcrc32c init fails and finit_module returns ENOENT, cascading through
+    // the whole netfilter stack. Must precede nf_tables so it loads first.
+    "crc32c_generic",
     "nf_tables",
     "nf_nat",
     "nf_conntrack",
