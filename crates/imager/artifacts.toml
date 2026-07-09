@@ -40,6 +40,15 @@ x86_64 = [
   { name = "libblkid", url = "https://dl-cdn.alpinelinux.org/alpine/v3.21/main/x86_64/libblkid-2.40.4-r1.apk", sha256 = "74dbd807a8e2a7e88bbdbd0a30329c467e7d6512c03644e373ef12d14d28e817", kind = "apk" },
   { name = "libeconf", url = "https://dl-cdn.alpinelinux.org/alpine/v3.21/main/x86_64/libeconf-0.6.3-r0.apk", sha256 = "9bcd1c0d8fafa5532a0fe3c76a24dbbe06ef05d2f2c106c55074552251b446f0", kind = "apk" },
   { name = "libuuid", url = "https://dl-cdn.alpinelinux.org/alpine/v3.21/main/x86_64/libuuid-2.40.4-r1.apk", sha256 = "67dd6b9a714841008389bfa5cb4e42fd0539cd873eaf904481babee49eb11454", kind = "apk" },
+  # iptables userspace (iptables-nft + iptables-restore) for kube-proxy Services.
+  # NEEDED closure: iptables -> libxtables, libnftnl -> libmnl (+ musl, already
+  # present). libxtables.so.12 is a separate apk from iptables on Alpine (not
+  # bundled in the iptables apk itself) — confirmed via readelf -d on the
+  # extracted xtables-nft-multi binary, which lists it as NEEDED.
+  { name = "iptables", url = "https://dl-cdn.alpinelinux.org/alpine/v3.21/main/x86_64/iptables-1.8.11-r1.apk", sha256 = "659b088f780c9dca88b70587f87f6aa24582ca75008986b5913220b67e3cebef", kind = "apk" },
+  { name = "libxtables", url = "https://dl-cdn.alpinelinux.org/alpine/v3.21/main/x86_64/libxtables-1.8.11-r1.apk", sha256 = "7bf83828c8c1c0b7b08aff38fdd2d11829fa77c7a750e6224b0b30fae0aecc0e", kind = "apk" },
+  { name = "libnftnl", url = "https://dl-cdn.alpinelinux.org/alpine/v3.21/main/x86_64/libnftnl-1.2.8-r0.apk", sha256 = "de4048171138081548e581221d1b4642f07a6a638681b5db481b0edd54ba51b2", kind = "apk" },
+  { name = "libmnl", url = "https://dl-cdn.alpinelinux.org/alpine/v3.21/main/x86_64/libmnl-1.0.5-r2.apk", sha256 = "0de58a7968c96825f7ad1205ae0d18dd4d96c37db9dca31fee4727f6b08bc308", kind = "apk" },
   # GitHub-release static binaries staged to /boot/bin (NOT Alpine apks → initramfs):
   { name = "containerd", url = "https://github.com/containerd/containerd/releases/download/v2.0.9/containerd-static-2.0.9-linux-amd64.tar.gz", sha256 = "6cd7dc915982271ab634193ad7746cf2c7ef07fb4f37cf6f662b2bdcb6678013", kind = "boot-tarball" },
   { name = "runc", url = "https://github.com/opencontainers/runc/releases/download/v1.4.3/runc.amd64", sha256 = "f6ae8efc0fa40079e1475e97cbe9d1bd3f106a28d6af78a11d9f1bd565515e60", kind = "boot-binary", rename = "runc" },
