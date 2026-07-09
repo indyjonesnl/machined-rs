@@ -1,16 +1,20 @@
 //! `MachineService` gRPC implementation over the COSI store.
 
+use std::collections::HashMap;
 use std::pin::Pin;
 
-use machined_runtime_core::State;
+use machined_resources::{ResourceObject, ResourceType};
+use machined_runtime_core::{Event, EventKind, State};
+use tokio::sync::broadcast::error::RecvError;
 use tokio::sync::mpsc;
+use tokio_stream::wrappers::ReceiverStream;
 use tokio_stream::Stream;
 use tonic::{Request, Response, Status};
 
 use crate::pb::machine_service_server::MachineService;
 use crate::pb::{
     Empty, ListResourcesRequest, ListResourcesResponse, UpgradeRequest, VersionResponse,
-    WatchEvent, WatchRequest,
+    WatchEvent, WatchEventKind, WatchRequest,
 };
 
 /// A node lifecycle action requested via the API, handed to the daemon main loop.
@@ -116,8 +120,244 @@ impl MachineService for Machine {
 
     async fn watch(
         &self,
-        _req: Request<WatchRequest>,
+        req: Request<WatchRequest>,
     ) -> Result<Response<Self::WatchStream>, Status> {
-        Err(Status::unimplemented("watch: implemented in Task 2"))
+        let r = req.into_inner();
+        let typ = crate::mapping::parse_resource_type(&r.r#type).ok_or_else(|| {
+            Status::invalid_argument(format!("unknown resource type: {}", r.r#type))
+        })?;
+        let (tx, rx) = mpsc::channel(128);
+        let state = self.state.clone();
+        tokio::spawn(produce_watch(state, r.namespace, typ, tx));
+        Ok(Response::new(Box::pin(ReceiverStream::new(rx))))
+    }
+}
+
+fn proto_kind(k: EventKind) -> WatchEventKind {
+    match k {
+        EventKind::Created => WatchEventKind::Created,
+        EventKind::Updated => WatchEventKind::Updated,
+        EventKind::Destroyed => WatchEventKind::Destroyed,
+    }
+}
+
+fn ev_matches(ev: &Event, ns: &str, typ: ResourceType) -> bool {
+    ev.resource_type() == typ && (ns.is_empty() || ev.namespace() == ns)
+}
+
+fn to_watch_event(kind: EventKind, obj: &ResourceObject) -> WatchEvent {
+    WatchEvent {
+        kind: proto_kind(kind) as i32,
+        entry: Some(crate::mapping::object_to_entry(obj)),
+    }
+}
+
+/// Emit a CREATED snapshot of matching resources; return the version seen per key.
+async fn emit_snapshot(
+    state: &State,
+    ns: &str,
+    typ: ResourceType,
+    tx: &mpsc::Sender<Result<WatchEvent, Status>>,
+) -> HashMap<(String, String), u64> {
+    let mut seen = HashMap::new();
+    for obj in state.list_by_type(typ) {
+        if !ns.is_empty() && obj.metadata.namespace != ns {
+            continue;
+        }
+        seen.insert(
+            (obj.metadata.namespace.clone(), obj.metadata.id.clone()),
+            obj.metadata.version,
+        );
+        let _ = tx.send(Ok(to_watch_event(EventKind::Created, &obj))).await;
+    }
+    seen
+}
+
+async fn produce_watch(
+    state: State,
+    ns: String,
+    typ: ResourceType,
+    tx: mpsc::Sender<Result<WatchEvent, Status>>,
+) {
+    // Subscribe BEFORE listing so a change concurrent with the snapshot is
+    // captured in `rx` and (deduped by version) not lost.
+    let mut rx = state.watch();
+    let mut seen = emit_snapshot(&state, &ns, typ, &tx).await;
+    loop {
+        match rx.recv().await {
+            Ok(ev) => {
+                if !ev_matches(&ev, &ns, typ) {
+                    continue;
+                }
+                let key = (
+                    ev.object.metadata.namespace.clone(),
+                    ev.object.metadata.id.clone(),
+                );
+                let v = ev.object.metadata.version;
+                // `destroy()` does not bump `version`, so a Destroyed event
+                // carries the same version last recorded for this key — the
+                // version-skip guard below would wrongly treat it as already
+                // reflected by the snapshot. Removal is always new
+                // information, so Destroyed is exempt from the skip.
+                if ev.kind != EventKind::Destroyed {
+                    if let Some(&sv) = seen.get(&key) {
+                        if v <= sv {
+                            continue; // already reflected in the snapshot / an earlier emit
+                        }
+                    }
+                }
+                if ev.kind == EventKind::Destroyed {
+                    seen.remove(&key);
+                } else {
+                    seen.insert(key, v);
+                }
+                if tx
+                    .send(Ok(to_watch_event(ev.kind, &ev.object)))
+                    .await
+                    .is_err()
+                {
+                    return; // client gone
+                }
+            }
+            Err(RecvError::Lagged(n)) => {
+                tracing::warn!("watch stream lagged by {n}; re-snapshotting");
+                seen = emit_snapshot(&state, &ns, typ, &tx).await;
+            }
+            Err(RecvError::Closed) => return,
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn proto_kind_is_total() {
+        use crate::pb::WatchEventKind;
+        use machined_runtime_core::EventKind;
+        assert_eq!(
+            super::proto_kind(EventKind::Created),
+            WatchEventKind::Created
+        );
+        assert_eq!(
+            super::proto_kind(EventKind::Updated),
+            WatchEventKind::Updated
+        );
+        assert_eq!(
+            super::proto_kind(EventKind::Destroyed),
+            WatchEventKind::Destroyed
+        );
+    }
+
+    #[test]
+    fn ev_matches_filters_type_and_namespace() {
+        use machined_resources::{
+            Resource, ResourceObject, ResourceType, ServiceState, ServiceStatusSpec,
+        };
+        use machined_runtime_core::{Event, EventKind};
+        let obj = ResourceObject::new(
+            "runtime",
+            "x",
+            Resource::ServiceStatus(ServiceStatusSpec {
+                service_id: "x".into(),
+                state: ServiceState::Running,
+                healthy: true,
+                last_message: "ok".into(),
+            }),
+        );
+        let ev = Event {
+            kind: EventKind::Created,
+            object: obj,
+        };
+        assert!(super::ev_matches(&ev, "", ResourceType::ServiceStatus)); // all ns
+        assert!(super::ev_matches(
+            &ev,
+            "runtime",
+            ResourceType::ServiceStatus
+        )); // exact ns
+        assert!(!super::ev_matches(
+            &ev,
+            "block",
+            ResourceType::ServiceStatus
+        )); // wrong ns
+        assert!(!super::ev_matches(&ev, "", ResourceType::PodStatus)); // wrong type
+    }
+
+    #[tokio::test]
+    async fn snapshot_then_live_no_dupe_and_destroy() {
+        use machined_resources::{
+            Resource, ResourceObject, ResourceType, ServiceState, ServiceStatusSpec,
+        };
+        use machined_runtime_core::State;
+        use tokio::sync::mpsc;
+
+        let state = State::new();
+        let mk = |id: &str, msg: &str| {
+            ResourceObject::new(
+                "runtime",
+                id,
+                Resource::ServiceStatus(ServiceStatusSpec {
+                    service_id: id.into(),
+                    state: ServiceState::Running,
+                    healthy: true,
+                    last_message: msg.into(),
+                }),
+            )
+        };
+
+        // Pre-existing resource → must appear in the snapshot exactly once.
+        state.create(mk("a", "v1")).unwrap();
+
+        let (tx, mut rx) = mpsc::channel(64);
+        let st = state.clone();
+        let h = tokio::spawn(super::produce_watch(
+            st,
+            String::new(),
+            ResourceType::ServiceStatus,
+            tx,
+        ));
+
+        // First message = snapshot CREATED for "a".
+        let e0 = rx.recv().await.unwrap().unwrap();
+        assert_eq!(e0.kind, crate::pb::WatchEventKind::Created as i32);
+        assert_eq!(e0.entry.unwrap().id, "a");
+
+        // Live: update "a", create "b", destroy "b".
+        let key_a = state.list("runtime", ResourceType::ServiceStatus)[0]
+            .metadata
+            .key();
+        state
+            .update(
+                &key_a,
+                1,
+                Resource::ServiceStatus(ServiceStatusSpec {
+                    service_id: "a".into(),
+                    state: ServiceState::Running,
+                    healthy: true,
+                    last_message: "v2".into(),
+                }),
+            )
+            .unwrap();
+        state.create(mk("b", "b1")).unwrap();
+        let key_b = state
+            .list("runtime", ResourceType::ServiceStatus)
+            .iter()
+            .find(|o| o.metadata.id == "b")
+            .unwrap()
+            .metadata
+            .key();
+        state.destroy(&key_b, 1).unwrap(); // create() sets version = 1
+
+        // Expect: UPDATED a, CREATED b, DESTROYED b — in order, no duplicate CREATED a.
+        let e1 = rx.recv().await.unwrap().unwrap();
+        assert_eq!(e1.kind, crate::pb::WatchEventKind::Updated as i32);
+        assert_eq!(e1.entry.unwrap().id, "a");
+        let e2 = rx.recv().await.unwrap().unwrap();
+        assert_eq!(e2.kind, crate::pb::WatchEventKind::Created as i32);
+        assert_eq!(e2.entry.unwrap().id, "b");
+        let e3 = rx.recv().await.unwrap().unwrap();
+        assert_eq!(e3.kind, crate::pb::WatchEventKind::Destroyed as i32);
+        assert_eq!(e3.entry.unwrap().id, "b");
+
+        h.abort();
     }
 }
