@@ -152,13 +152,14 @@ fn to_watch_event(kind: EventKind, obj: &ResourceObject) -> WatchEvent {
     }
 }
 
-/// Emit a CREATED snapshot of matching resources; return the version seen per key.
+/// Emit a CREATED snapshot of matching resources; return the version seen per
+/// key, or `None` if the client disconnected mid-snapshot (send failed).
 async fn emit_snapshot(
     state: &State,
     ns: &str,
     typ: ResourceType,
     tx: &mpsc::Sender<Result<WatchEvent, Status>>,
-) -> HashMap<(String, String), u64> {
+) -> Option<HashMap<(String, String), u64>> {
     let mut seen = HashMap::new();
     for obj in state.list_by_type(typ) {
         if !ns.is_empty() && obj.metadata.namespace != ns {
@@ -168,9 +169,43 @@ async fn emit_snapshot(
             (obj.metadata.namespace.clone(), obj.metadata.id.clone()),
             obj.metadata.version,
         );
-        let _ = tx.send(Ok(to_watch_event(EventKind::Created, &obj))).await;
+        if tx
+            .send(Ok(to_watch_event(EventKind::Created, &obj)))
+            .await
+            .is_err()
+        {
+            return None; // client gone
+        }
     }
-    seen
+    Some(seen)
+}
+
+/// Decide whether a live event should be emitted, updating `seen` accordingly.
+///
+/// `Destroyed` always emits (and clears the key from `seen`): `destroy()`
+/// does not bump `version`, so a Destroyed event carries the same version
+/// last recorded for this key — the version-skip guard below would wrongly
+/// treat it as already reflected by the snapshot, but removal is always new
+/// information. `Created`/`Updated` are suppressed if their version is `<=`
+/// the last recorded version for the key (already reflected in the snapshot
+/// or an earlier emit), otherwise `seen` is updated and the event emits.
+fn decide(seen: &mut HashMap<(String, String), u64>, ev: &Event) -> bool {
+    let key = (
+        ev.object.metadata.namespace.clone(),
+        ev.object.metadata.id.clone(),
+    );
+    if ev.kind == EventKind::Destroyed {
+        seen.remove(&key);
+        return true;
+    }
+    let v = ev.object.metadata.version;
+    if let Some(&sv) = seen.get(&key) {
+        if v <= sv {
+            return false; // already reflected in the snapshot / an earlier emit
+        }
+    }
+    seen.insert(key, v);
+    true
 }
 
 async fn produce_watch(
@@ -182,34 +217,17 @@ async fn produce_watch(
     // Subscribe BEFORE listing so a change concurrent with the snapshot is
     // captured in `rx` and (deduped by version) not lost.
     let mut rx = state.watch();
-    let mut seen = emit_snapshot(&state, &ns, typ, &tx).await;
+    let Some(mut seen) = emit_snapshot(&state, &ns, typ, &tx).await else {
+        return; // client gone
+    };
     loop {
         match rx.recv().await {
             Ok(ev) => {
                 if !ev_matches(&ev, &ns, typ) {
                     continue;
                 }
-                let key = (
-                    ev.object.metadata.namespace.clone(),
-                    ev.object.metadata.id.clone(),
-                );
-                let v = ev.object.metadata.version;
-                // `destroy()` does not bump `version`, so a Destroyed event
-                // carries the same version last recorded for this key — the
-                // version-skip guard below would wrongly treat it as already
-                // reflected by the snapshot. Removal is always new
-                // information, so Destroyed is exempt from the skip.
-                if ev.kind != EventKind::Destroyed {
-                    if let Some(&sv) = seen.get(&key) {
-                        if v <= sv {
-                            continue; // already reflected in the snapshot / an earlier emit
-                        }
-                    }
-                }
-                if ev.kind == EventKind::Destroyed {
-                    seen.remove(&key);
-                } else {
-                    seen.insert(key, v);
+                if !decide(&mut seen, &ev) {
+                    continue;
                 }
                 if tx
                     .send(Ok(to_watch_event(ev.kind, &ev.object)))
@@ -221,7 +239,10 @@ async fn produce_watch(
             }
             Err(RecvError::Lagged(n)) => {
                 tracing::warn!("watch stream lagged by {n}; re-snapshotting");
-                seen = emit_snapshot(&state, &ns, typ, &tx).await;
+                let Some(new_seen) = emit_snapshot(&state, &ns, typ, &tx).await else {
+                    return; // client gone
+                };
+                seen = new_seen;
             }
             Err(RecvError::Closed) => return,
         }
@@ -280,6 +301,55 @@ mod tests {
             ResourceType::ServiceStatus
         )); // wrong ns
         assert!(!super::ev_matches(&ev, "", ResourceType::PodStatus)); // wrong type
+    }
+
+    #[test]
+    fn decide_suppresses_stale_and_exempts_destroyed() {
+        use machined_resources::{Resource, ResourceObject, ServiceState, ServiceStatusSpec};
+        use machined_runtime_core::{Event, EventKind};
+        use std::collections::HashMap;
+
+        let mk_ev = |kind: EventKind, id: &str, version: u64| {
+            let mut obj = ResourceObject::new(
+                "runtime",
+                id,
+                Resource::ServiceStatus(ServiceStatusSpec {
+                    service_id: id.into(),
+                    state: ServiceState::Running,
+                    healthy: true,
+                    last_message: "m".into(),
+                }),
+            );
+            obj.metadata.version = version;
+            Event { kind, object: obj }
+        };
+
+        let key = ("runtime".to_string(), "a".to_string());
+        let mut seen: HashMap<(String, String), u64> = HashMap::new();
+        seen.insert(key.clone(), 2);
+
+        // Stale Updated at the recorded version → suppressed, seen unchanged.
+        let ev_stale = mk_ev(EventKind::Updated, "a", 2);
+        assert!(!super::decide(&mut seen, &ev_stale));
+        assert_eq!(seen.get(&key), Some(&2));
+
+        // Newer Updated → emitted, seen bumped.
+        let ev_new = mk_ev(EventKind::Updated, "a", 3);
+        assert!(super::decide(&mut seen, &ev_new));
+        assert_eq!(seen.get(&key), Some(&3));
+
+        // Destroyed at a version <= recorded → always emitted AND removes the key.
+        seen.insert(key.clone(), 2);
+        let ev_destroy = mk_ev(EventKind::Destroyed, "a", 2);
+        assert!(super::decide(&mut seen, &ev_destroy));
+        assert_eq!(seen.get(&key), None);
+
+        // Created for a brand-new key → emitted and inserted.
+        let key_new = ("runtime".to_string(), "b".to_string());
+        let ev_created = mk_ev(EventKind::Created, "b", 1);
+        assert!(!seen.contains_key(&key_new));
+        assert!(super::decide(&mut seen, &ev_created));
+        assert_eq!(seen.get(&key_new), Some(&1));
     }
 
     #[tokio::test]
