@@ -88,6 +88,20 @@ pub const VIRT_MODULES: &[&str] = &[
     "nf_tables",
     "nf_nat",
     "nf_conntrack",
+    // netfilter: iptables-nft compat shim + nat chain, for kube-proxy Services
+    "nft_compat",
+    "nft_chain_nat",
+    "nf_defrag_ipv4",
+    "nf_reject_ipv4",
+    // xt match/target modules kube-proxy's NAT rules use
+    "xt_comment",
+    "xt_mark",
+    "xt_conntrack",
+    "xt_statistic",
+    "xt_nat",
+    "xt_tcpudp",
+    "xt_addrtype",
+    "xt_multiport",
 ];
 
 /// The Raspberry Pi (linux-rpi) initramfs module roots. EMPTY: the Pi kernel
