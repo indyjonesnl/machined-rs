@@ -5,7 +5,9 @@ use std::time::Duration;
 
 use clap::{Parser, Subcommand};
 use machined_apiserver::pb::machine_service_client::MachineServiceClient;
-use machined_apiserver::pb::{Empty, ListResourcesRequest, UpgradeRequest};
+use machined_apiserver::pb::{
+    Empty, ListResourcesRequest, ResourceEntry, UpgradeRequest, WatchEventKind, WatchRequest,
+};
 use tonic::transport::{Certificate, Channel, ClientTlsConfig, Endpoint, Identity};
 
 /// machined management CLI.
@@ -51,6 +53,30 @@ enum Command {
         /// Expected sha256 (hex) of the bundle.
         sha256: String,
     },
+    /// Stream resource changes (snapshot, then live).
+    Watch {
+        /// Resource type (e.g. ServiceStatus).
+        resource_type: String,
+        /// Namespace filter; omit to watch all namespaces.
+        #[arg(long)]
+        namespace: Option<String>,
+    },
+}
+
+/// Render one `Watch` event as `KIND\tid\tfields` for CLI output.
+fn watch_line(kind: WatchEventKind, e: &ResourceEntry) -> String {
+    let k = match kind {
+        WatchEventKind::Created => "CREATED",
+        WatchEventKind::Updated => "UPDATED",
+        WatchEventKind::Destroyed => "DESTROYED",
+    };
+    let fields = e
+        .fields
+        .iter()
+        .map(|kv| format!("{}={}", kv.key, kv.value))
+        .collect::<Vec<_>>()
+        .join(" ");
+    format!("{k}\t{}\t{fields}", e.id)
 }
 
 fn read(path: &Path) -> anyhow::Result<String> {
@@ -129,6 +155,24 @@ async fn main() -> anyhow::Result<()> {
             client.upgrade(UpgradeRequest { url, sha256 }).await?;
             println!("upgrade requested");
         }
+        Command::Watch {
+            resource_type,
+            namespace,
+        } => {
+            let mut stream = client
+                .watch(WatchRequest {
+                    namespace: namespace.unwrap_or_default(),
+                    r#type: resource_type,
+                })
+                .await?
+                .into_inner();
+            while let Some(ev) = stream.message().await? {
+                let kind = WatchEventKind::try_from(ev.kind).unwrap_or(WatchEventKind::Updated);
+                if let Some(entry) = ev.entry {
+                    println!("{}", watch_line(kind, &entry));
+                }
+            }
+        }
     }
     Ok(())
 }
@@ -137,6 +181,7 @@ async fn main() -> anyhow::Result<()> {
 mod tests {
     use super::*;
     use clap::Parser;
+    use machined_apiserver::pb::KeyValue;
 
     #[test]
     fn parses_get_with_namespace() {
@@ -184,5 +229,64 @@ mod tests {
         assert!(matches!(r.command, Command::Reset { yes: true }));
         let r2 = Cli::try_parse_from(["machinectl", "reset"]).unwrap();
         assert!(matches!(r2.command, Command::Reset { yes: false }));
+    }
+
+    #[test]
+    fn parses_watch_with_and_without_namespace() {
+        let w = Cli::try_parse_from(["machinectl", "watch", "ServiceStatus"]).unwrap();
+        match w.command {
+            Command::Watch {
+                resource_type,
+                namespace,
+            } => {
+                assert_eq!(resource_type, "ServiceStatus");
+                assert_eq!(namespace, None);
+            }
+            _ => panic!("expected Watch"),
+        }
+        let w2 = Cli::try_parse_from([
+            "machinectl",
+            "watch",
+            "ServiceStatus",
+            "--namespace",
+            "runtime",
+        ])
+        .unwrap();
+        match w2.command {
+            Command::Watch { namespace, .. } => assert_eq!(namespace, Some("runtime".to_string())),
+            _ => panic!("expected Watch"),
+        }
+    }
+
+    #[test]
+    fn watch_line_renders_kind_id_fields() {
+        let e = ResourceEntry {
+            id: "containerd".into(),
+            fields: vec![
+                KeyValue {
+                    key: "state".into(),
+                    value: "Running".into(),
+                },
+                KeyValue {
+                    key: "healthy".into(),
+                    value: "true".into(),
+                },
+            ],
+        };
+        assert_eq!(
+            watch_line(WatchEventKind::Updated, &e),
+            "UPDATED\tcontainerd\tstate=Running healthy=true"
+        );
+        // DESTROYED with fields still renders them.
+        assert_eq!(
+            watch_line(
+                WatchEventKind::Destroyed,
+                &ResourceEntry {
+                    id: "x".into(),
+                    fields: vec![]
+                }
+            ),
+            "DESTROYED\tx\t"
+        );
     }
 }
