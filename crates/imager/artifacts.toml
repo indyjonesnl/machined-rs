@@ -57,7 +57,11 @@ x86_64 = [
 ]
 
 # Source: Alpine v3.21 main/aarch64; arm64 GitHub-release static binaries. Same
-# closure as x86_64 (musl interpreter is /lib/ld-musl-aarch64.so.1 here).
+# closure as x86_64 (musl interpreter is /lib/ld-musl-aarch64.so.1 here), EXCEPT
+# the iptables userspace apks (iptables/libxtables/libnftnl/libmnl) are x86_64
+# only for now — VIRT_MODULES is arch-shared so an arm64 build loads the
+# netfilter modules but ships no iptables-nft; add the aarch64 apks before
+# running kube-proxy on arm64 (Raspberry Pi milestone).
 aarch64 = [
   { name = "linux-virt", url = "https://dl-cdn.alpinelinux.org/alpine/v3.21/main/aarch64/linux-virt-6.12.95-r0.apk", sha256 = "86e7609c39def4175da43a14e0999829d6090f15d1cb63b7c58aad56749544b1", kind = "apk" },
   # systemd-boot bootloader for the M9b-1 disk A/B boot path (staged to the FAT's
