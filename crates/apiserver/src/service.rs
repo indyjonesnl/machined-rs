@@ -1,12 +1,16 @@
 //! `MachineService` gRPC implementation over the COSI store.
 
+use std::pin::Pin;
+
 use machined_runtime_core::State;
 use tokio::sync::mpsc;
+use tokio_stream::Stream;
 use tonic::{Request, Response, Status};
 
 use crate::pb::machine_service_server::MachineService;
 use crate::pb::{
     Empty, ListResourcesRequest, ListResourcesResponse, UpgradeRequest, VersionResponse,
+    WatchEvent, WatchRequest,
 };
 
 /// A node lifecycle action requested via the API, handed to the daemon main loop.
@@ -62,17 +66,8 @@ impl MachineService for Machine {
         let entries = self
             .state
             .list(&r.namespace, typ)
-            .into_iter()
-            .map(|obj| {
-                let fields = crate::mapping::resource_to_fields(&obj.spec)
-                    .into_iter()
-                    .map(|(key, value)| crate::pb::KeyValue { key, value })
-                    .collect();
-                crate::pb::ResourceEntry {
-                    id: obj.metadata.id,
-                    fields,
-                }
-            })
+            .iter()
+            .map(crate::mapping::object_to_entry)
             .collect();
         Ok(Response::new(ListResourcesResponse { entries }))
     }
@@ -115,5 +110,14 @@ impl MachineService for Machine {
             .await
             .map_err(|_| Status::unavailable("daemon is shutting down"))?;
         Ok(Response::new(Empty {}))
+    }
+
+    type WatchStream = Pin<Box<dyn Stream<Item = Result<WatchEvent, Status>> + Send>>;
+
+    async fn watch(
+        &self,
+        _req: Request<WatchRequest>,
+    ) -> Result<Response<Self::WatchStream>, Status> {
+        Err(Status::unimplemented("watch: implemented in Task 2"))
     }
 }

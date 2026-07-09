@@ -125,6 +125,18 @@ pub fn resource_to_fields(spec: &Resource) -> Vec<(String, String)> {
     }
 }
 
+/// Render a stored object as the wire `ResourceEntry` (id + flattened fields).
+pub fn object_to_entry(obj: &machined_resources::ResourceObject) -> crate::pb::ResourceEntry {
+    let fields = resource_to_fields(&obj.spec)
+        .into_iter()
+        .map(|(key, value)| crate::pb::KeyValue { key, value })
+        .collect();
+    crate::pb::ResourceEntry {
+        id: obj.metadata.id.clone(),
+        fields,
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

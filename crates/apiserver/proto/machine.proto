@@ -8,6 +8,7 @@ service MachineService {
   rpc Shutdown(Empty) returns (Empty);
   rpc Reset(Empty) returns (Empty);
   rpc Upgrade(UpgradeRequest) returns (Empty);
+  rpc Watch(WatchRequest) returns (stream WatchEvent);
 }
 
 message Empty {}
@@ -27,3 +28,17 @@ message ResourceEntry {
   repeated KeyValue fields = 2;
 }
 message ListResourcesResponse { repeated ResourceEntry entries = 1; }
+
+message WatchRequest {
+  string namespace = 1;   // "" = all namespaces
+  string type = 2;        // required
+}
+enum WatchEventKind {
+  CREATED = 0;
+  UPDATED = 1;
+  DESTROYED = 2;
+}
+message WatchEvent {
+  WatchEventKind kind = 1;
+  ResourceEntry entry = 2;
+}
