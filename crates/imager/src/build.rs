@@ -403,9 +403,22 @@ kernel/fs/overlayfs/overlay.ko.gz:
 kernel/drivers/net/veth.ko.gz:
 kernel/net/bridge/bridge.ko.gz:
 kernel/net/bridge/br_netfilter.ko.gz:
+kernel/crypto/crc32c_generic.ko.gz:
 kernel/net/netfilter/nf_tables.ko.gz:
 kernel/net/netfilter/nf_nat.ko.gz:
 kernel/net/netfilter/nf_conntrack.ko.gz:
+kernel/net/netfilter/nft_compat.ko.gz:
+kernel/net/netfilter/nft_chain_nat.ko.gz:
+kernel/net/ipv4/netfilter/nf_defrag_ipv4.ko.gz:
+kernel/net/ipv4/netfilter/nf_reject_ipv4.ko.gz:
+kernel/net/netfilter/xt_comment.ko.gz:
+kernel/net/netfilter/xt_mark.ko.gz:
+kernel/net/netfilter/xt_conntrack.ko.gz:
+kernel/net/netfilter/xt_statistic.ko.gz:
+kernel/net/netfilter/xt_nat.ko.gz:
+kernel/net/netfilter/xt_tcpudp.ko.gz:
+kernel/net/netfilter/xt_addrtype.ko.gz:
+kernel/net/netfilter/xt_multiport.ko.gz:
 ";
 
     /// All `.ko.gz` paths declared in MODULES_DEP (closure members) plus one
@@ -426,9 +439,22 @@ kernel/net/netfilter/nf_conntrack.ko.gz:
         "kernel/drivers/net/veth.ko.gz",
         "kernel/net/bridge/bridge.ko.gz",
         "kernel/net/bridge/br_netfilter.ko.gz",
+        "kernel/crypto/crc32c_generic.ko.gz",
         "kernel/net/netfilter/nf_tables.ko.gz",
         "kernel/net/netfilter/nf_nat.ko.gz",
         "kernel/net/netfilter/nf_conntrack.ko.gz",
+        "kernel/net/netfilter/nft_compat.ko.gz",
+        "kernel/net/netfilter/nft_chain_nat.ko.gz",
+        "kernel/net/ipv4/netfilter/nf_defrag_ipv4.ko.gz",
+        "kernel/net/ipv4/netfilter/nf_reject_ipv4.ko.gz",
+        "kernel/net/netfilter/xt_comment.ko.gz",
+        "kernel/net/netfilter/xt_mark.ko.gz",
+        "kernel/net/netfilter/xt_conntrack.ko.gz",
+        "kernel/net/netfilter/xt_statistic.ko.gz",
+        "kernel/net/netfilter/xt_nat.ko.gz",
+        "kernel/net/netfilter/xt_tcpudp.ko.gz",
+        "kernel/net/netfilter/xt_addrtype.ko.gz",
+        "kernel/net/netfilter/xt_multiport.ko.gz",
     ];
     const UNUSED_KO_GZ: &str = "kernel/net/unused.ko.gz";
 
