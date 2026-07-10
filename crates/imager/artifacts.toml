@@ -57,11 +57,11 @@ x86_64 = [
 ]
 
 # Source: Alpine v3.21 main/aarch64; arm64 GitHub-release static binaries. Same
-# closure as x86_64 (musl interpreter is /lib/ld-musl-aarch64.so.1 here), EXCEPT
-# the iptables userspace apks (iptables/libxtables/libnftnl/libmnl) are x86_64
-# only for now — VIRT_MODULES is arch-shared so an arm64 build loads the
-# netfilter modules but ships no iptables-nft; add the aarch64 apks before
-# running kube-proxy on arm64 (Raspberry Pi milestone).
+# closure as x86_64 (musl interpreter is /lib/ld-musl-aarch64.so.1 here),
+# including the iptables userspace apks (iptables/libxtables/libnftnl/libmnl)
+# needed for kube-proxy Services — VIRT_MODULES is arch-shared so an arm64
+# build already loads the netfilter modules; the apks below add the matching
+# iptables-nft userspace.
 aarch64 = [
   { name = "linux-virt", url = "https://dl-cdn.alpinelinux.org/alpine/v3.21/main/aarch64/linux-virt-6.12.95-r0.apk", sha256 = "86e7609c39def4175da43a14e0999829d6090f15d1cb63b7c58aad56749544b1", kind = "apk" },
   # systemd-boot bootloader for the M9b-1 disk A/B boot path (staged to the FAT's
@@ -74,6 +74,15 @@ aarch64 = [
   { name = "libblkid", url = "https://dl-cdn.alpinelinux.org/alpine/v3.21/main/aarch64/libblkid-2.40.4-r1.apk", sha256 = "61339f8737b05062f662cfc30c65cb34f10ccc53573846653551c66156c4aa0b", kind = "apk" },
   { name = "libeconf", url = "https://dl-cdn.alpinelinux.org/alpine/v3.21/main/aarch64/libeconf-0.6.3-r0.apk", sha256 = "db25f8abaf1ec61f5dcc0ff9b55271a3f6e43037e430b0c126ac000483e17dad", kind = "apk" },
   { name = "libuuid", url = "https://dl-cdn.alpinelinux.org/alpine/v3.21/main/aarch64/libuuid-2.40.4-r1.apk", sha256 = "d392ac96027cbe5ca9bc270d2aa4e99747b0eae3cf65a0087f2c6f13a7382702", kind = "apk" },
+  # iptables userspace (iptables-nft + iptables-restore) for kube-proxy Services.
+  # NEEDED closure: iptables -> libxtables, libnftnl -> libmnl (+ musl, already
+  # present). libxtables.so.12 is a separate apk from iptables on Alpine (not
+  # bundled in the iptables apk itself) — confirmed via readelf -d on the
+  # extracted xtables-nft-multi binary, which lists it as NEEDED.
+  { name = "iptables", url = "https://dl-cdn.alpinelinux.org/alpine/v3.21/main/aarch64/iptables-1.8.11-r1.apk", sha256 = "09f11de18f75653ccae83190f20b2dffb48533186d720ae23b73904be90ff89e", kind = "apk" },
+  { name = "libxtables", url = "https://dl-cdn.alpinelinux.org/alpine/v3.21/main/aarch64/libxtables-1.8.11-r1.apk", sha256 = "7e414a9b68be53dbecacfa7d3adcf8340bb07b299dc595378adb5cadc9a818e8", kind = "apk" },
+  { name = "libnftnl", url = "https://dl-cdn.alpinelinux.org/alpine/v3.21/main/aarch64/libnftnl-1.2.8-r0.apk", sha256 = "2e18aa79b5581f61522d03b8e2d551ad51a0e240c6f9f33f76655da04a3a6785", kind = "apk" },
+  { name = "libmnl", url = "https://dl-cdn.alpinelinux.org/alpine/v3.21/main/aarch64/libmnl-1.0.5-r2.apk", sha256 = "a746622c068d36803f62a208b9cd4480565b55a5e1290d475599f94822ae0c24", kind = "apk" },
   # GitHub-release static arm64 binaries staged to /boot/bin:
   { name = "containerd", url = "https://github.com/containerd/containerd/releases/download/v2.0.9/containerd-static-2.0.9-linux-arm64.tar.gz", sha256 = "8f409c39562f11a116227e833797ab421a6ebde96f92aecd88ae0409a6bf1873", kind = "boot-tarball" },
   { name = "runc", url = "https://github.com/opencontainers/runc/releases/download/v1.4.3/runc.arm64", sha256 = "633301e2e32f8a5ad54031aab4901eb00308bec677dd15faa2751e8f9dab5ca4", kind = "boot-binary", rename = "runc" },
