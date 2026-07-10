@@ -67,6 +67,17 @@ impl State {
             .collect()
     }
 
+    /// List all resources of a type across every namespace.
+    pub fn list_by_type(&self, typ: ResourceType) -> Vec<ResourceObject> {
+        let inner = self.inner.lock().unwrap();
+        inner
+            .objects
+            .values()
+            .filter(|o| o.metadata.typ == typ)
+            .cloned()
+            .collect()
+    }
+
     /// Create a new resource. The object's version is reset to 1 and its phase
     /// is forced to `Running` regardless of the supplied metadata; any
     /// caller-set `finalizers`/`owner` are preserved. Errors with
@@ -291,5 +302,31 @@ mod tests {
         let all = st.list("runtime", ResourceType::ServiceStatus);
         assert_eq!(all.len(), 2);
         assert!(st.list("other", ResourceType::ServiceStatus).is_empty());
+    }
+
+    #[test]
+    fn list_by_type_spans_all_namespaces() {
+        use machined_resources::{
+            Resource, ResourceObject, ResourceType, ServiceState, ServiceStatusSpec,
+        };
+        let state = State::new();
+        let mk = |ns: &str, id: &str| {
+            ResourceObject::new(
+                ns,
+                id,
+                Resource::ServiceStatus(ServiceStatusSpec {
+                    service_id: id.into(),
+                    state: ServiceState::Running,
+                    healthy: true,
+                    last_message: "ok".into(),
+                }),
+            )
+        };
+        state.create(mk("runtime", "a")).unwrap();
+        state.create(mk("block", "b")).unwrap();
+        let all = state.list_by_type(ResourceType::ServiceStatus);
+        assert_eq!(all.len(), 2);
+        // list() still filters by namespace
+        assert_eq!(state.list("runtime", ResourceType::ServiceStatus).len(), 1);
     }
 }
