@@ -125,8 +125,9 @@ grace-expired service kill is observable in the API rather than silent.
 | Atomic OS upgrade via in-process kexec (in-memory; M9a) | ✅ |
 | Boot from disk via systemd-boot + disk-persistent A/B upgrade, survives a cold reboot (x86; M9b-1) | ✅ |
 | [Pi-native A/B upgrade](docs/raspberry-pi-3a-plus.md) (config.txt `os_prefix`; CI: layout + backend, end-to-end hardware-verified) | ✅ |
+| Live resource watch: server-streaming `Watch` RPC + `machinectl watch <Type>` | ✅ |
 | upgrade: health-gated auto-rollback to the previous slot (M9b-2) | 🔜 next |
-| Streaming logs/events RPCs, per-service health probes | 🔜 planned |
+| Streaming service logs RPC, per-service health probes | 🔜 planned |
 
 There is an image now: `machined-imager` builds bootable x86_64, aarch64, and
 Raspberry Pi 3A+ disk images from pinned Alpine artifacts entirely in userspace
@@ -169,7 +170,7 @@ green suite. Read [`docs/superpowers/specs/`](docs/superpowers/specs/) to see
 Good entry points if you want to contribute:
 
 - **Upgrade rollback (M9b)** — persist the kexec'd image to A/B disk slots + health-gated rollback.
-- **Streaming RPCs** — `machinectl logs`/`events` over the existing API.
+- **Service logs RPC** — `machinectl logs` streaming (the resource `watch`/events stream already ships).
 - **Per-service health probes** — HTTP/exec checks feeding the readiness gate.
 - **cgroups** — resource limits for supervised services.
 
