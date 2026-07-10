@@ -6,7 +6,8 @@ use std::time::Duration;
 use clap::{Parser, Subcommand};
 use machined_apiserver::pb::machine_service_client::MachineServiceClient;
 use machined_apiserver::pb::{
-    Empty, ListResourcesRequest, ResourceEntry, UpgradeRequest, WatchEventKind, WatchRequest,
+    Empty, KeyValue, ListResourcesRequest, ResourceEntry, UpgradeRequest, WatchEventKind,
+    WatchRequest,
 };
 use tonic::transport::{Certificate, Channel, ClientTlsConfig, Endpoint, Identity};
 
@@ -63,6 +64,15 @@ enum Command {
     },
 }
 
+/// Join a resource's fields as `key=value key=value …`.
+fn render_fields(fields: &[KeyValue]) -> String {
+    fields
+        .iter()
+        .map(|kv| format!("{}={}", kv.key, kv.value))
+        .collect::<Vec<_>>()
+        .join(" ")
+}
+
 /// Render one `Watch` event as `KIND\tid\tfields` for CLI output.
 fn watch_line(kind: WatchEventKind, e: &ResourceEntry) -> String {
     let k = match kind {
@@ -70,13 +80,7 @@ fn watch_line(kind: WatchEventKind, e: &ResourceEntry) -> String {
         WatchEventKind::Updated => "UPDATED",
         WatchEventKind::Destroyed => "DESTROYED",
     };
-    let fields = e
-        .fields
-        .iter()
-        .map(|kv| format!("{}={}", kv.key, kv.value))
-        .collect::<Vec<_>>()
-        .join(" ");
-    format!("{k}\t{}\t{fields}", e.id)
+    format!("{k}\t{}\t{}", e.id, render_fields(&e.fields))
 }
 
 fn read(path: &Path) -> anyhow::Result<String> {
@@ -130,13 +134,7 @@ async fn main() -> anyhow::Result<()> {
                 .await?
                 .into_inner();
             for e in resp.entries {
-                let fields = e
-                    .fields
-                    .iter()
-                    .map(|kv| format!("{}={}", kv.key, kv.value))
-                    .collect::<Vec<_>>()
-                    .join(" ");
-                println!("{}\t{}", e.id, fields);
+                println!("{}\t{}", e.id, render_fields(&e.fields));
             }
         }
         Command::Reboot => {

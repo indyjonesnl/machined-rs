@@ -161,10 +161,13 @@ async fn emit_snapshot(
     tx: &mpsc::Sender<Result<WatchEvent, Status>>,
 ) -> Option<HashMap<(String, String), u64>> {
     let mut seen = HashMap::new();
-    for obj in state.list_by_type(typ) {
-        if !ns.is_empty() && obj.metadata.namespace != ns {
-            continue;
-        }
+    // Empty ns = all namespaces (list_by_type); otherwise let the store filter.
+    let objs = if ns.is_empty() {
+        state.list_by_type(typ)
+    } else {
+        state.list(ns, typ)
+    };
+    for obj in objs {
         seen.insert(
             (obj.metadata.namespace.clone(), obj.metadata.id.clone()),
             obj.metadata.version,
@@ -221,7 +224,14 @@ async fn produce_watch(
         return; // client gone
     };
     loop {
-        match rx.recv().await {
+        // Race the next change against the client hanging up, so a disconnect
+        // is noticed promptly even when no matching events are flowing (rather
+        // than lingering until the next event lets `tx.send` observe the close).
+        let recv = tokio::select! {
+            _ = tx.closed() => return, // client gone
+            r = rx.recv() => r,
+        };
+        match recv {
             Ok(ev) => {
                 if !ev_matches(&ev, &ns, typ) {
                     continue;
@@ -427,6 +437,72 @@ mod tests {
         let e3 = rx.recv().await.unwrap().unwrap();
         assert_eq!(e3.kind, crate::pb::WatchEventKind::Destroyed as i32);
         assert_eq!(e3.entry.unwrap().id, "b");
+
+        h.abort();
+    }
+
+    // A client that falls > the broadcast capacity behind gets a RecvError::Lagged;
+    // the producer must recover by re-snapshotting the current store rather than
+    // dropping events or ending the stream.
+    #[tokio::test]
+    async fn lagged_triggers_resnapshot() {
+        use machined_resources::{
+            Resource, ResourceObject, ResourceType, ServiceState, ServiceStatusSpec,
+        };
+        use machined_runtime_core::State;
+        use tokio::sync::mpsc;
+
+        let state = State::new();
+        let mk = |id: String| {
+            ResourceObject::new(
+                "runtime",
+                id.clone(),
+                Resource::ServiceStatus(ServiceStatusSpec {
+                    service_id: id,
+                    state: ServiceState::Running,
+                    healthy: true,
+                    last_message: "x".into(),
+                }),
+            )
+        };
+
+        // Tiny output channel: once full, the producer stops draining its
+        // broadcast receiver — that backpressure is how we force the lag below.
+        let (tx, mut rx) = mpsc::channel(1);
+        let st = state.clone();
+        let h = tokio::spawn(super::produce_watch(
+            st,
+            String::new(),
+            ResourceType::ServiceStatus,
+            tx,
+        ));
+
+        // Let the producer subscribe and finish its (empty) initial snapshot,
+        // then park on recv — all before any resource exists.
+        tokio::task::yield_now().await;
+
+        // Flood past the 1024-slot broadcast capacity while the producer is
+        // parked and not draining (single-threaded test runtime: no await here
+        // means it cannot run), so its next recv() returns RecvError::Lagged.
+        let n = 1100;
+        for i in 0..n {
+            state.create(mk(format!("r{i}"))).unwrap();
+        }
+
+        // Draining unblocks the producer: it hits Lagged and re-snapshots the
+        // current store — one CREATED per live resource. The stale buffered
+        // creates that follow carry the version the re-snapshot already
+        // recorded, so `decide` suppresses them (no duplicates).
+        let mut created = 0;
+        while created < n {
+            let ev = rx.recv().await.unwrap().unwrap();
+            assert_eq!(ev.kind, crate::pb::WatchEventKind::Created as i32);
+            created += 1;
+        }
+        assert_eq!(
+            created, n,
+            "re-snapshot must emit one CREATED per current resource"
+        );
 
         h.abort();
     }
