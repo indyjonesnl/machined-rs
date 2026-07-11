@@ -1060,7 +1060,7 @@ checksum = "953f07c43838f8e6f9758cab68bf5bed85465e7587ebe0b823f1bcd81978ad3a"
 
 [[package]]
 name = "machinectl"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "anyhow",
  "clap",
@@ -1075,7 +1075,7 @@ dependencies = [
 
 [[package]]
 name = "machined"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "anyhow",
  "async-trait",
@@ -1107,7 +1107,7 @@ dependencies = [
 
 [[package]]
 name = "machined-apiserver"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "machined-pki",
  "machined-resources",
@@ -1124,7 +1124,7 @@ dependencies = [
 
 [[package]]
 name = "machined-block"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "async-trait",
  "gpt",
@@ -1137,7 +1137,7 @@ dependencies = [
 
 [[package]]
 name = "machined-common"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "tracing",
  "tracing-subscriber",
@@ -1145,7 +1145,7 @@ dependencies = [
 
 [[package]]
 name = "machined-config"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "machined-resources",
  "serde",
@@ -1156,7 +1156,7 @@ dependencies = [
 
 [[package]]
 name = "machined-controllers"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "async-trait",
  "machined-block",
@@ -1175,7 +1175,7 @@ dependencies = [
 
 [[package]]
 name = "machined-cri"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "async-trait",
  "hyper-util",
@@ -1191,7 +1191,7 @@ dependencies = [
 
 [[package]]
 name = "machined-imager"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "anyhow",
  "clap",
@@ -1212,7 +1212,7 @@ dependencies = [
 
 [[package]]
 name = "machined-netlink"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "async-trait",
  "futures",
@@ -1227,7 +1227,7 @@ dependencies = [
 
 [[package]]
 name = "machined-pki"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "rcgen",
  "thiserror 1.0.69",
@@ -1235,7 +1235,7 @@ dependencies = [
 
 [[package]]
 name = "machined-platform"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "libc",
  "nix 0.29.0",
@@ -1245,11 +1245,11 @@ dependencies = [
 
 [[package]]
 name = "machined-resources"
-version = "0.1.0"
+version = "0.2.0"
 
 [[package]]
 name = "machined-runtime-core"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "async-trait",
  "machined-common",
@@ -1262,7 +1262,7 @@ dependencies = [
 
 [[package]]
 name = "machined-sequencer"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "async-trait",
  "machined-common",
@@ -1278,7 +1278,7 @@ dependencies = [
 
 [[package]]
 name = "machined-supervisor"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "async-trait",
  "machined-common",
@@ -1294,7 +1294,7 @@ dependencies = [
 
 [[package]]
 name = "machined-time"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "async-trait",
  "nix 0.29.0",
